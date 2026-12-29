@@ -1,0 +1,59 @@
+name: Club A Porter images
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/club-a-porter-images.yml'
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download product images from public Terani store
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          codes = "271P8124 271P8054 271P8122 271P8117 271P8049 271P8015 271P8022 271P8003 271P8021 271P6601 271P9052 271P8045 271P8092 271P8036 271P8116 271P8041 1912P8083 2011P1061 2011P1475 251P4023 2012P1288".split()
+          os.makedirs("club-a-porter", exist_ok=True)
+          hdr = {"User-Agent": "Mozilla/5.0"}
+          lines, missing = [], []
+          for code in codes:
+              url = None
+              q = urllib.parse.urlencode({"q": code, "resources[type]": "product", "resources[limit]": "10"})
+              try:
+                  req = urllib.request.Request("https://teranicouture.com/search/suggest.json?" + q, headers=hdr)
+                  data = json.load(urllib.request.urlopen(req, timeout=30))
+                  for p in data["resources"]["results"]["products"]:
+                      if code.lower() in (p.get("title","") + p.get("handle","")).lower():
+                          url = (p.get("featured_image") or {}).get("url") or p.get("image")
+                          break
+              except Exception as e:
+                  print(code, "search error", e)
+              if not url:
+                  missing.append(code); print(code, "NOT FOUND"); continue
+              try:
+                  req = urllib.request.Request(url, headers=hdr)
+                  blob = urllib.request.urlopen(req, timeout=60).read()
+                  assert len(blob) > 10000 and blob[:2] == b"\xff\xd8", (len(blob), blob[:4])
+                  open(f"club-a-porter/{code.lower()}.jpg", "wb").write(blob)
+                  lines.append(f"{code} {len(blob)} {url}")
+                  print(code, "ok", len(blob))
+              except Exception as e:
+                  missing.append(code); print(code, "download error", e)
+          open("club-a-porter/sources.txt", "w").write("\n".join(lines) + "\n")
+          open("club-a-porter/missing.txt", "w").write("\n".join(missing) + ("\n" if missing else ""))
+          print("downloaded", len(lines), "missing", missing)
+          PY
+      - name: Commit images
+        run: |
+          git config user.name "ambrabot"
+          git config user.email "ambrabot@users.noreply.github.com"
+          git add club-a-porter
+          git diff --cached --quiet || git commit -m "Add Club A Porter catalog images"
+          git push
+      - name: Verify all 21 images
+        run: |
+          ls -l club-a-porter
+          test "$(ls club-a-porter/*.jpg | wc -l)" -eq 21
