@@ -1,0 +1,73 @@
+name: Club A Porter feed
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/club-a-porter-feed.yml'
+permissions:
+  contents: write
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate feed CSV with hosted image links
+        run: |
+          python3 - <<'PY'
+          import csv, os
+          raw = """271P8124|Prom/Valsa|605|Fuchsia
+          271P8054|Prom/Valsa|572|Emerald,Fuchsia,Light Pink,Navy
+          271P8122|Prom|847|Fuchsia Multi
+          271P8117|Prom|638|Purple Multi
+          271P8049|Prom|517|Pink Multi
+          271P8015|Prom|616|Purple
+          271P8022|Prom/Valsa|627|Blush,Red
+          271P8003|Prom|341|Black,Blush,Red
+          271P8021|Prom/Valsa|352|Blue,Blush,Yellow,Pink
+          271P6601|Prom|440|Black,Gold,Pink
+          271P9052|Prom|605|Champagne Nude
+          271P8045|Prom|572|Blue,Yellow
+          271P8092|Valsa|429|White Blue,Fuchsia,Yellow
+          271P8036|Valsa|440|Blush,Lavender,Light Blue,Yellow
+          271P8116|Valsa|704|Blue,Blush
+          271P8041|Valsa|627|Blue White
+          1912P8083|Prom|209|Navy
+          2011P1061|Prom|275|Black,Emerald,Nude
+          2011P1475|Prom/Valsa|297|Ivory,Lilac,Sorbet
+          251P4023|Prom|330|Cobalt,Navy,Rose
+          2012P1288|Prom|352|Blush,Pistachio,Royal"""
+          rows = []
+          for line in raw.splitlines():
+              code, kind, price, colors = line.strip().split("|")
+              for color in colors.split(","):
+                  cid = color.upper().replace(" ", "-")
+                  title = f"Vestido {kind} {code} - {color}"
+                  desc = (f"Vestido {kind.lower()} {code} na cor {color}, selecionado pela curadoria "
+                          "Club \u00e0 Porter em Orlando. Tamanhos US 0-24 sob consulta. "
+                          "Atendimento em portugu\u00eas e Private Edit pelo direct ou WhatsApp.")
+                  rows.append({
+                      "id": f"CAP-{code}-{cid}", "item_group_id": code, "title": title,
+                      "description": desc, "availability": "available for order", "condition": "new",
+                      "price": f"{price}.00 USD", "link": f"https://clubaporter.com/produto/{code.lower()}",
+                      "image_link": f"https://raw.githubusercontent.com/ambrabot/one-trinity-photos/main/club-a-porter/{code.lower()}.jpg",
+                      "brand": "Club \u00e0 Porter", "color": color, "size": "US 0-24",
+                      "google_product_category": "Apparel & Accessories > Clothing > Dresses",
+                      "custom_label_0": kind})
+          assert len(rows) == 47, len(rows)
+          assert len({r['id'] for r in rows}) == 47
+          for r in rows:
+              assert os.path.exists(f"club-a-porter/{r['item_group_id'].lower()}.jpg"), r
+          fields = ["id","item_group_id","title","description","availability","condition","price","link","image_link","brand","color","size","google_product_category","custom_label_0"]
+          with open("club-a-porter/feed-catalogo.csv", "w", newline="", encoding="utf-8") as f:
+              w = csv.DictWriter(f, fieldnames=fields); w.writeheader(); w.writerows(rows)
+          print("rows", len(rows))
+          PY
+          head -3 club-a-porter/feed-catalogo.csv
+          wc -l club-a-porter/feed-catalogo.csv
+      - name: Commit feed
+        run: |
+          git config user.name "ambrabot"
+          git config user.email "ambrabot@users.noreply.github.com"
+          git add club-a-porter/feed-catalogo.csv
+          git diff --cached --quiet || git commit -m "Add Club A Porter feed with hosted images"
+          git push
